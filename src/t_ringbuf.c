@@ -7,6 +7,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <assert.h>
 
 #include "ringbuf.h"
@@ -14,6 +15,26 @@
 #define	MAX_WORKERS	2
 
 static size_t		ringbuf_obj_size;
+
+/*
+ * Simple xorshift PRNG, used instead of random(3) in the hot test loop.
+ * random(3) (and its internal random_r()) dominates the runtime of
+ * test_random() due to its internal locking/state-table overhead, which
+ * has nothing to do with the ring buffer code under test; this test does
+ * not require cryptographic or POSIX-specified randomness, just a cheap
+ * stream of varying values, same approach as fast_random() in t_stress.c.
+ */
+static unsigned long
+test_fast_random(void)
+{
+	static uint32_t seed = 5381;
+	uint32_t x = seed;
+	x ^= x << 13;
+	x ^= x >> 17;
+	x ^= x << 5;
+	seed = x;
+	return x;
+}
 
 static void
 test_wraparound(void)
@@ -218,8 +239,8 @@ test_random(void)
 	while (n--) {
 		size_t len, woff;
 
-		len = random() % (sizeof(buf) / 2) + 1;
-		switch (random() % 3) {
+		len = test_fast_random() % (sizeof(buf) / 2) + 1;
+		switch (test_fast_random() % 3) {
 		case 0:	// consumer
 			len = ringbuf_consume(r, &woff);
 			if (len > 0) {
